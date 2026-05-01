@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { itemsApi, STATUSES } from './api.js';
+import ItemForm from './components/ItemForm.jsx';
+import ItemTable from './components/ItemTable.jsx';
+
+export default function App() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+
+  const [editing, setEditing] = useState(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await itemsApi.list({ category: categoryFilter, status: statusFilter });
+      setItems(data);
+    } catch (err) {
+      setError(err.message || 'Failed to load items');
+    } finally {
+      setLoading(false);
+    }
+  }, [categoryFilter, statusFilter]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // Categories shown in the filter dropdown are derived from whatever items
+  // currently exist, so the list grows naturally as users add new ones.
+  const categories = useMemo(() => {
+    const set = new Set(items.map((i) => i.category).filter(Boolean));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
+  const stats = useMemo(() => {
+    const totals = { total: items.length, packed: 0, unpacked: 0, 'in-transit': 0 };
+    items.forEach((item) => {
+      if (totals[item.status] !== undefined) totals[item.status] += 1;
+    });
+    return totals;
+  }, [items]);
+
+  const handleCreate = async (payload) => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await itemsApi.create(payload);
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Failed to add item');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdate = async (payload) => {
+    if (!editing) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await itemsApi.update(editing.id, payload);
+      setEditing(null);
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Failed to update item');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (item) => {
+    const ok = window.confirm(`Delete "${item.name}"? This can't be undone.`);
+    if (!ok) return;
+    setError(null);
+    try {
+      await itemsApi.remove(item.id);
+      if (editing?.id === item.id) setEditing(null);
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Failed to delete item');
+    }
+  };
+
+  return (
+    <div className="min-h-screen">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Dorm Move Inventory</h1>
+            <p className="text-sm text-slate-500">Keep track of every box, book, and gadget on the way to your new dorm.</p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+            <span className="rounded-full bg-slate-100 px-3 py-1">Total: <strong>{stats.total}</strong></span>
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">Packed: <strong>{stats.packed}</strong></span>
+            <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Unpacked: <strong>{stats.unpacked}</strong></span>
+            <span className="rounded-full bg-sky-100 px-3 py-1 text-sky-800">In transit: <strong>{stats['in-transit']}</strong></span>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
+        {error && (
+          <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            {error}
+          </div>
+        )}
+
+        <ItemForm
+          key={editing?.id ?? 'new'}
+          initialItem={editing}
+          submitting={submitting}
+          onSubmit={editing ? handleUpdate : handleCreate}
+          onCancel={editing ? () => setEditing(null) : undefined}
+        />
+
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
+            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-md">
+              <div>
+                <label className="label" htmlFor="category-filter">Filter by category</label>
+                <select
+                  id="category-filter"
+                  className="input"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                >
+                  <option value="">All categories</option>
+                  {categories.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="status-filter">Filter by status</label>
+                <select
+                  id="status-filter"
+                  className="input"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="">All statuses</option>
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => { setCategoryFilter(''); setStatusFilter(''); }}
+                disabled={!categoryFilter && !statusFilter}
+              >
+                Clear filters
+              </button>
+              <button type="button" className="btn-secondary" onClick={refresh}>
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <ItemTable
+            items={items}
+            loading={loading}
+            onEdit={(item) => {
+              setEditing(item);
+              if (typeof window !== 'undefined') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
+            onDelete={handleDelete}
+          />
+        </section>
+      </main>
+
+      <footer className="mx-auto max-w-6xl px-4 py-6 text-center text-xs text-slate-400">
+        Built with FastAPI and React. Happy moving!
+      </footer>
+    </div>
+  );
+}
