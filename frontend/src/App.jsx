@@ -92,7 +92,7 @@ export default function App() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Dorm Move Inventory</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Dorm Inventory Manager</h1>
             <p className="text-sm text-slate-500">Keep track of every box, book, and gadget on the way to your new dorm.</p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs text-slate-600">

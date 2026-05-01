@@ -1,4 +1,4 @@
-# Dorm Move Inventory
+# Dorm Inventory Manager
 
 A small full-stack app for students to track personal items while moving dorms.
 Add boxes, books, and gadgets, mark them as **packed / unpacked**,

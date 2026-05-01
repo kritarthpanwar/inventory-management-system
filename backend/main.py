@@ -28,7 +28,7 @@ def _parse_cors_origins(raw: str | None) -> list[str]:
 
 
 app = FastAPI(
-    title="Dorm Move Inventory API",
+    title="Dorm Inventory Manager API",
     description="Track personal items while moving dorms.",
     version="1.0.0",
 )
