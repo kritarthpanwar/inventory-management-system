@@ -7,7 +7,7 @@ import LoginModal from './components/LoginModal.jsx';
 
 export default function App() {
   const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -20,24 +20,35 @@ export default function App() {
   const [loginOpen, setLoginOpen] = useState(false);
 
   const refresh = useCallback(async () => {
+    if (!session) {
+      setItems([]);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const data = await itemsApi.list({ category: categoryFilter, status: statusFilter });
       setItems(data);
     } catch (err) {
-      setError(err.message || 'Failed to load items');
+      // 401 means our cached session is stale (e.g. server restarted with a
+      // new JWT_SECRET) -- drop it so the user can sign in again.
+      if (err.status === 401) {
+        clearSession();
+        setSession(null);
+        setItems([]);
+        setError('Your session expired. Please sign in again.');
+      } else {
+        setError(err.message || 'Failed to load items');
+      }
     } finally {
       setLoading(false);
     }
-  }, [categoryFilter, statusFilter]);
+  }, [categoryFilter, statusFilter, session]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  // Categories shown in the filter dropdown are derived from whatever items
-  // currently exist, so the list grows naturally as users add new ones.
   const categories = useMemo(() => {
     const set = new Set(items.map((i) => i.category).filter(Boolean));
     return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -95,6 +106,8 @@ export default function App() {
   const handleLogout = () => {
     clearSession();
     setSession(null);
+    setItems([]);
+    setEditing(null);
   };
 
   const userLabel = session?.user?.name || session?.user?.email;
@@ -108,11 +121,11 @@ export default function App() {
             <p className="text-sm text-slate-500">Keep track of every box, book, and gadget on the way to your new dorm.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="rounded-full bg-slate-100 px-3 py-1">Total: <strong>{stats.total}</strong></span>
-            <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">Packed: <strong>{stats.packed}</strong></span>
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Unpacked: <strong>{stats.unpacked}</strong></span>
-            {session ? (
+            {session && (
               <>
+                <span className="rounded-full bg-slate-100 px-3 py-1">Total: <strong>{stats.total}</strong></span>
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">Packed: <strong>{stats.packed}</strong></span>
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Unpacked: <strong>{stats.unpacked}</strong></span>
                 <span
                   className="hidden sm:inline-block max-w-[180px] truncate rounded-full bg-brand-50 px-3 py-1 text-brand-700"
                   title={session.user?.email}
@@ -123,7 +136,8 @@ export default function App() {
                   Log out
                 </button>
               </>
-            ) : (
+            )}
+            {!session && (
               <button type="button" className="btn-primary" onClick={() => setLoginOpen(true)}>
                 Sign in
               </button>
@@ -139,73 +153,79 @@ export default function App() {
           </div>
         )}
 
-        <ItemForm
-          key={editing?.id ?? 'new'}
-          initialItem={editing}
-          submitting={submitting}
-          onSubmit={editing ? handleUpdate : handleCreate}
-          onCancel={editing ? () => setEditing(null) : undefined}
-        />
+        {!session ? (
+          <SignInPrompt onSignIn={() => setLoginOpen(true)} />
+        ) : (
+          <>
+            <ItemForm
+              key={editing?.id ?? 'new'}
+              initialItem={editing}
+              submitting={submitting}
+              onSubmit={editing ? handleUpdate : handleCreate}
+              onCancel={editing ? () => setEditing(null) : undefined}
+            />
 
-        <section className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
-            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-md">
-              <div>
-                <label className="label" htmlFor="category-filter">Filter by category</label>
-                <select
-                  id="category-filter"
-                  className="input"
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                >
-                  <option value="">All categories</option>
-                  {categories.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+            <section className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
+                <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-md">
+                  <div>
+                    <label className="label" htmlFor="category-filter">Filter by category</label>
+                    <select
+                      id="category-filter"
+                      className="input"
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value)}
+                    >
+                      <option value="">All categories</option>
+                      {categories.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="status-filter">Filter by status</label>
+                    <select
+                      id="status-filter"
+                      className="input"
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                    >
+                      <option value="">All statuses</option>
+                      {STATUSES.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => { setCategoryFilter(''); setStatusFilter(''); }}
+                    disabled={!categoryFilter && !statusFilter}
+                  >
+                    Clear filters
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={refresh}>
+                    Refresh
+                  </button>
+                </div>
               </div>
-              <div>
-                <label className="label" htmlFor="status-filter">Filter by status</label>
-                <select
-                  id="status-filter"
-                  className="input"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="">All statuses</option>
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => { setCategoryFilter(''); setStatusFilter(''); }}
-                disabled={!categoryFilter && !statusFilter}
-              >
-                Clear filters
-              </button>
-              <button type="button" className="btn-secondary" onClick={refresh}>
-                Refresh
-              </button>
-            </div>
-          </div>
 
-          <ItemTable
-            items={items}
-            loading={loading}
-            onEdit={(item) => {
-              setEditing(item);
-              if (typeof window !== 'undefined') {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            }}
-            onDelete={handleDelete}
-          />
-        </section>
+              <ItemTable
+                items={items}
+                loading={loading}
+                onEdit={(item) => {
+                  setEditing(item);
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                onDelete={handleDelete}
+              />
+            </section>
+          </>
+        )}
       </main>
 
       <footer className="mx-auto max-w-6xl px-4 py-6 text-center text-xs text-slate-400">
@@ -217,6 +237,21 @@ export default function App() {
         onClose={() => setLoginOpen(false)}
         onLoggedIn={() => setSession(loadSession())}
       />
+    </div>
+  );
+}
+
+function SignInPrompt({ onSignIn }) {
+  return (
+    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-sm">
+      <h2 className="text-lg font-semibold text-slate-800">Your inventory lives behind a sign-in</h2>
+      <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
+        Sign in with your Google account to start tracking your own boxes and items. Your list is
+        private to you and only visible to your account.
+      </p>
+      <button type="button" className="btn-primary mt-6" onClick={onSignIn}>
+        Sign in with Google
+      </button>
     </div>
   );
 }

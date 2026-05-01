@@ -47,10 +47,11 @@ async function request(path, { method = 'GET', body, query, auth = false } = {})
 }
 
 export const itemsApi = {
-  list: ({ category, status } = {}) => request('/items', { query: { category, status } }),
-  create: (item) => request('/items', { method: 'POST', body: item }),
-  update: (id, item) => request(`/items/${id}`, { method: 'PUT', body: item }),
-  remove: (id) => request(`/items/${id}`, { method: 'DELETE' }),
+  list: ({ category, status } = {}) =>
+    request('/items', { query: { category, status }, auth: true }),
+  create: (item) => request('/items', { method: 'POST', body: item, auth: true }),
+  update: (id, item) => request(`/items/${id}`, { method: 'PUT', body: item, auth: true }),
+  remove: (id) => request(`/items/${id}`, { method: 'DELETE', auth: true }),
 };
 
 export const authApi = {
