@@ -60,9 +60,13 @@ export default function LoginModal({ open, onClose, onLoggedIn }) {
       // Fires for popup_closed, popup_failed_to_open, etc.
       const map = {
         popup_failed_to_open:
-          `Google's popup couldn't open. This almost always means "${origin}" is not listed under ` +
-            '"Authorized JavaScript origins" for your OAuth client in Google Cloud Console.',
+          'Your browser blocked the Google sign-in popup. Click the blocked-popup ' +
+            'icon at the right edge of the address bar (or your browser\'s site settings) ' +
+            `and allow popups for ${origin}, then try again.`,
         popup_closed: 'You closed the Google sign-in window before finishing.',
+        idpiframe_initialization_failed:
+          `Google rejected this origin. Add "${origin}" to "Authorized JavaScript origins" ` +
+            'on your OAuth client in Google Cloud Console.',
       };
       setError(map[err?.type] || `Sign-in error: ${err?.type || 'unknown'}`);
     },
@@ -138,17 +142,19 @@ export default function LoginModal({ open, onClose, onLoggedIn }) {
             <summary className="cursor-pointer select-none">Button does nothing or popup blocked?</summary>
             <div className="mt-2 space-y-2">
               <p>
-                Add this exact origin to your OAuth client in Google Cloud Console under
-                <em> Authorized JavaScript origins</em>:
+                <strong>1. Allow popups for this site.</strong> When you click "Sign in with Google",
+                most browsers show a small "popup blocked" icon at the right edge of the address bar.
+                Click it, choose "Always allow popups and redirects from {origin}", and click the
+                button again.
+              </p>
+              <p>
+                <strong>2. Authorize this origin in Google Cloud Console.</strong> Add the following
+                under <em>Authorized JavaScript origins</em> for your OAuth client:
               </p>
               <code className="block break-all rounded bg-slate-100 px-2 py-1 text-slate-700">{origin}</code>
               <p>
-                If the popup is blocked by your browser, allow popups for{' '}
-                <code className="rounded bg-slate-100 px-1">{origin}</code> and try again.
-              </p>
-              <p>
-                Open DevTools &rarr; Console for the precise error from Google
-                (look for lines starting with <code>[GSI_LOGGER]</code>).
+                <strong>3. Still nothing?</strong> Open DevTools &rarr; Console while clicking. Lines
+                starting with <code>[GSI_LOGGER]</code> contain the precise reason from Google.
               </p>
             </div>
           </details>
