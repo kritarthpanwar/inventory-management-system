@@ -54,7 +54,12 @@ export const itemsApi = {
 };
 
 export const authApi = {
-  google: (credential) => request('/auth/google', { method: 'POST', body: { credential } }),
+  // Either { credential } (ID token from <GoogleLogin />) or { accessToken }
+  // (from useGoogleLogin) is accepted -- we send only the one provided.
+  google: ({ credential, accessToken }) => {
+    const body = credential ? { credential } : { access_token: accessToken };
+    return request('/auth/google', { method: 'POST', body });
+  },
   me: () => request('/auth/me', { auth: true }),
 };
 

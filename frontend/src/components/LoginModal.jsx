@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GoogleLogin } from '@react-oauth/google';
+import { useGoogleLogin } from '@react-oauth/google';
 import { authApi } from '../api.js';
 import { saveSession } from '../auth.js';
 
@@ -14,7 +14,6 @@ export default function LoginModal({ open, onClose, onLoggedIn }) {
     }
   }, [open]);
 
-  // Close the modal when the user presses Escape.
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
@@ -24,39 +23,52 @@ export default function LoginModal({ open, onClose, onLoggedIn }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
-  const handleSuccess = async (credentialResponse) => {
-    setError(null);
-    const credential = credentialResponse?.credential;
-    if (!credential) {
-      setError('Google did not return a credential. Try again.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const data = await authApi.google(credential);
-      saveSession({ token: data.access_token, user: data.user });
-      onLoggedIn?.(data.user);
-      onClose?.();
-    } catch (err) {
-      setError(err.message || 'Sign-in failed');
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Implicit flow opens a real popup window (not the FedCM/iframe button),
+  // which is more reliable across browsers and gives us actionable errors.
+  const login = useGoogleLogin({
+    flow: 'implicit',
+    onSuccess: async (tokenResponse) => {
+      setError(null);
+      const accessToken = tokenResponse?.access_token;
+      if (!accessToken) {
+        setError('Google did not return an access token. Try again.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const data = await authApi.google({ accessToken });
+        saveSession({ token: data.access_token, user: data.user });
+        onLoggedIn?.(data.user);
+        onClose?.();
+      } catch (err) {
+        setError(err.message || 'Sign-in failed');
+      } finally {
+        setBusy(false);
+      }
+    },
+    onError: (errorResponse) => {
+      const detail =
+        errorResponse?.error_description ||
+        errorResponse?.error ||
+        'Unknown error from Google.';
+      setError(`Google sign-in failed: ${detail}`);
+    },
+    onNonOAuthError: (err) => {
+      // Fires for popup_closed, popup_failed_to_open, etc.
+      const map = {
+        popup_failed_to_open:
+          `Google's popup couldn't open. This almost always means "${origin}" is not listed under ` +
+            '"Authorized JavaScript origins" for your OAuth client in Google Cloud Console.',
+        popup_closed: 'You closed the Google sign-in window before finishing.',
+      };
+      setError(map[err?.type] || `Sign-in error: ${err?.type || 'unknown'}`);
+    },
+  });
 
-  const handleError = () => {
-    // GoogleLogin's onError fires for popup-blocked / cancelled / unknown
-    // failures. We can't get a richer reason from Google here.
-    setError(
-      `Sign-in failed. Most often this means "${origin}" is not listed under ` +
-        '"Authorized JavaScript origins" for your OAuth client in Google Cloud Console.'
-    );
-  };
+  if (!open) return null;
 
   return (
     <div
@@ -97,21 +109,25 @@ export default function LoginModal({ open, onClose, onLoggedIn }) {
             <div className="w-full rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               <strong>VITE_GOOGLE_CLIENT_ID is not set.</strong> Add it to
               <code className="mx-1 rounded bg-amber-100 px-1">frontend/.env.local</code>
-              and restart <code>npm run dev</code>.
+              and restart <code>npm run dev</code> (or set it in Vercel project settings and redeploy).
             </div>
           ) : (
-            <GoogleLogin
-              onSuccess={handleSuccess}
-              onError={handleError}
-              theme="filled_blue"
-              size="large"
-              text="signin_with"
-              shape="rectangular"
-              width="320"
-            />
+            <button
+              type="button"
+              onClick={() => login()}
+              disabled={busy}
+              className="flex w-full items-center justify-center gap-3 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.61z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/>
+              </svg>
+              {busy ? 'Signing in...' : 'Sign in with Google'}
+            </button>
           )}
 
-          {busy && <p className="text-xs text-slate-500">Verifying with the server...</p>}
           {error && (
             <div className="w-full rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
               {error}
@@ -119,14 +135,21 @@ export default function LoginModal({ open, onClose, onLoggedIn }) {
           )}
 
           <details className="w-full text-xs text-slate-500">
-            <summary className="cursor-pointer select-none">Button does nothing when clicked?</summary>
-            <div className="mt-2 space-y-1">
+            <summary className="cursor-pointer select-none">Button does nothing or popup blocked?</summary>
+            <div className="mt-2 space-y-2">
               <p>
                 Add this exact origin to your OAuth client in Google Cloud Console under
                 <em> Authorized JavaScript origins</em>:
               </p>
-              <code className="block rounded bg-slate-100 px-2 py-1 text-slate-700">{origin}</code>
-              <p>Then wait ~30 seconds and reload this page.</p>
+              <code className="block break-all rounded bg-slate-100 px-2 py-1 text-slate-700">{origin}</code>
+              <p>
+                If the popup is blocked by your browser, allow popups for{' '}
+                <code className="rounded bg-slate-100 px-1">{origin}</code> and try again.
+              </p>
+              <p>
+                Open DevTools &rarr; Console for the precise error from Google
+                (look for lines starting with <code>[GSI_LOGGER]</code>).
+              </p>
             </div>
           </details>
         </div>

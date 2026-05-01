@@ -21,16 +21,20 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import requests as http_requests
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from jose import JWTError, jwt
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import User
+
+
+GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -47,7 +51,24 @@ JWT_EXPIRES_MINUTES = int(os.getenv("JWT_EXPIRES_MINUTES", "10080"))  # 7 days
 # --- Schemas -----------------------------------------------------------------
 
 class GoogleLoginRequest(BaseModel):
-    credential: str = Field(..., description="Google ID token (JWT) from the frontend")
+    """Accepts either a Google ID token or an OAuth access token.
+
+    - ``credential`` is what ``<GoogleLogin />`` (Google Identity Services /
+      FedCM button) returns -- a signed JWT that we verify locally.
+    - ``access_token`` is what ``useGoogleLogin({ flow: 'implicit' })`` returns
+      -- an opaque token we exchange at Google's userinfo endpoint.
+
+    Exactly one must be provided.
+    """
+
+    credential: Optional[str] = Field(default=None, description="Google ID token (JWT)")
+    access_token: Optional[str] = Field(default=None, description="OAuth 2.0 access token")
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "GoogleLoginRequest":
+        if bool(self.credential) == bool(self.access_token):
+            raise ValueError("Provide exactly one of 'credential' or 'access_token'")
+        return self
 
 
 class UserOut(BaseModel):
@@ -120,6 +141,32 @@ def _verify_google_id_token(credential: str) -> dict:
     return claims
 
 
+def _fetch_userinfo_with_access_token(access_token: str) -> dict:
+    """Exchange a Google OAuth access token for the user's profile."""
+
+    try:
+        response = http_requests.get(
+            GOOGLE_USERINFO_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=10,
+        )
+    except http_requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Google: {exc}") from exc
+
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=401,
+            detail=f"Google rejected access token ({response.status_code}): {response.text[:200]}",
+        )
+
+    info = response.json()
+    if not info.get("email"):
+        raise HTTPException(status_code=401, detail="Google userinfo has no email")
+    if info.get("email_verified") is False:
+        raise HTTPException(status_code=401, detail="Google account email is not verified")
+    return info
+
+
 def _upsert_user(db: Session, *, email: str, name: str) -> User:
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
@@ -139,12 +186,15 @@ def _upsert_user(db: Session, *, email: str, name: str) -> User:
 
 @router.post("/google", response_model=TokenResponse)
 def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    claims = _verify_google_id_token(payload.credential)
+    if payload.credential:
+        info = _verify_google_id_token(payload.credential)
+    else:
+        info = _fetch_userinfo_with_access_token(payload.access_token)  # type: ignore[arg-type]
 
-    email = claims["email"]
-    # ``name`` is optional in Google ID tokens; fall back to the email local
-    # part so we always have something human-readable to show.
-    name = claims.get("name") or email.split("@", 1)[0]
+    email = info["email"]
+    # ``name`` is optional; fall back to the email local part so we always
+    # have something human-readable to show.
+    name = info.get("name") or email.split("@", 1)[0]
 
     user = _upsert_user(db, email=email, name=name)
     token, expires_in = _create_session_jwt(user)
