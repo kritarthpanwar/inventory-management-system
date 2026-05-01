@@ -125,6 +125,63 @@ Then `npm run build` produces a `dist/` folder you can host anywhere
 (Netlify, Vercel, Render Static Site, GitHub Pages, etc.). Make sure
 `CORS_ORIGINS` on the backend includes the frontend's deployed URL.
 
+## Deploying the backend with persistent storage
+
+Render web services have an **ephemeral filesystem** — every restart, redeploy,
+or (on the free tier) cold start gives the container a fresh disk. The default
+`sqlite:///./inventory.db` file gets wiped, and any items you added go with
+it. The fix is to put the database somewhere that isn't the web service's
+local disk.
+
+### Option A (free): Neon Postgres + Render free web service
+
+[Neon](https://neon.tech) gives you a free, always-on Postgres project with
+0.5 GB of storage and no credit card.
+
+1. Sign up at <https://neon.tech>, create a project (the defaults are fine),
+   and copy the connection string from the project's **Connection Details**
+   panel. It looks like:
+
+   ```
+   postgresql://USER:PASSWORD@ep-xxxx.us-east-2.aws.neon.tech/neondb?sslmode=require
+   ```
+
+2. Prefix the scheme with `+psycopg` so SQLAlchemy uses the psycopg 3 driver
+   we added to `requirements.txt`:
+
+   ```
+   postgresql+psycopg://USER:PASSWORD@ep-xxxx.us-east-2.aws.neon.tech/neondb?sslmode=require
+   ```
+
+3. In the Render dashboard, open your backend service → **Environment** and
+   set `DATABASE_URL` to that connection string. Make sure the other env vars
+   are also set: `CORS_ORIGINS`, `GOOGLE_CLIENT_ID`, `JWT_SECRET`,
+   `JWT_ALGORITHM`, `JWT_EXPIRES_MINUTES`.
+
+4. Save and let Render redeploy. On startup the app calls
+   `Base.metadata.create_all(...)` which creates the `users` and `items`
+   tables in your Neon database; subsequent deploys reuse the same tables, so
+   your items stick around.
+
+> Render's free web service still spins down after ~15 minutes of inactivity,
+> which means the first request after idle takes 30–60 seconds while the
+> container cold-starts. The data is safe in Neon throughout — only the
+> request latency is affected.
+
+### Option B (paid): Render Disk + SQLite
+
+If you've upgraded to Render's Starter plan (or higher), you can keep using
+SQLite by attaching a Render Disk:
+
+1. Backend service → **Disks** → **Add Disk**, mount at `/var/data`, size 1 GB.
+2. Backend service → **Environment** → set
+   `DATABASE_URL=sqlite:////var/data/inventory.db` (note the **four** slashes:
+   three for the `sqlite://` scheme plus one for the absolute path).
+3. Redeploy. The app auto-creates the file and tables on first boot, and the
+   disk survives every future restart and redeploy. Render's **Shell** tab
+   lets you `sqlite3 /var/data/inventory.db` directly if you want to poke at
+   the data.
+
 ## Useful scripts
 
 From `backend/`:
