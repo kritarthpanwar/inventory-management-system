@@ -3,19 +3,9 @@ import { itemsApi, STATUSES } from './api.js';
 import { clearSession, loadSession } from './auth.js';
 import ItemForm from './components/ItemForm.jsx';
 import ItemTable from './components/ItemTable.jsx';
-import LoginPage from './components/LoginPage.jsx';
+import LoginModal from './components/LoginModal.jsx';
 
 export default function App() {
-  const [session, setSession] = useState(() => loadSession());
-
-  if (!session) {
-    return <LoginPage onLoggedIn={() => setSession(loadSession())} />;
-  }
-
-  return <InventoryApp session={session} onLogout={() => { clearSession(); setSession(null); }} />;
-}
-
-function InventoryApp({ session, onLogout }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -25,6 +15,9 @@ function InventoryApp({ session, onLogout }) {
   const [statusFilter, setStatusFilter] = useState('');
 
   const [editing, setEditing] = useState(null);
+
+  const [session, setSession] = useState(() => loadSession());
+  const [loginOpen, setLoginOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -99,7 +92,12 @@ function InventoryApp({ session, onLogout }) {
     }
   };
 
-  const userLabel = session?.user?.name || session?.user?.email || 'Signed in';
+  const handleLogout = () => {
+    clearSession();
+    setSession(null);
+  };
+
+  const userLabel = session?.user?.name || session?.user?.email;
 
   return (
     <div className="min-h-screen">
@@ -113,12 +111,23 @@ function InventoryApp({ session, onLogout }) {
             <span className="rounded-full bg-slate-100 px-3 py-1">Total: <strong>{stats.total}</strong></span>
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">Packed: <strong>{stats.packed}</strong></span>
             <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Unpacked: <strong>{stats.unpacked}</strong></span>
-            <span className="hidden sm:inline-block rounded-full bg-brand-50 px-3 py-1 text-brand-700" title={session?.user?.email}>
-              {userLabel}
-            </span>
-            <button type="button" className="btn-secondary" onClick={onLogout}>
-              Log out
-            </button>
+            {session ? (
+              <>
+                <span
+                  className="hidden sm:inline-block max-w-[180px] truncate rounded-full bg-brand-50 px-3 py-1 text-brand-700"
+                  title={session.user?.email}
+                >
+                  {userLabel}
+                </span>
+                <button type="button" className="btn-secondary" onClick={handleLogout}>
+                  Log out
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn-primary" onClick={() => setLoginOpen(true)}>
+                Sign in
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -202,6 +211,12 @@ function InventoryApp({ session, onLogout }) {
       <footer className="mx-auto max-w-6xl px-4 py-6 text-center text-xs text-slate-400">
         Built with FastAPI and React. Happy moving!
       </footer>
+
+      <LoginModal
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onLoggedIn={() => setSession(loadSession())}
+      />
     </div>
   );
 }
