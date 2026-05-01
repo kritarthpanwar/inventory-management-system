@@ -7,7 +7,7 @@ import react from '@vitejs/plugin-react';
 // should point at the deployed API (e.g. the Render URL).
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const apiTarget = env.VITE_API_PROXY_TARGET || 'http://localhost:8000';
+  const apiTarget = env.VITE_API_PROXY_TARGET || 'https://inventory-management-system-130k.onrender.com';
 
   return {
     plugins: [react()],
