@@ -4,9 +4,11 @@
 // which Vite proxies to the FastAPI server on port 8000. In production set it
 // to your deployed API origin (e.g. https://your-service.onrender.com).
 
+import { getToken } from './auth.js';
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
-async function request(path, { method = 'GET', body, query } = {}) {
+async function request(path, { method = 'GET', body, query, auth = false } = {}) {
   const url = new URL(`${BASE_URL}${path}`, window.location.origin);
   if (query) {
     Object.entries(query).forEach(([key, value]) => {
@@ -16,10 +18,13 @@ async function request(path, { method = 'GET', body, query } = {}) {
     });
   }
 
-  const init = {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-  };
+  const headers = { 'Content-Type': 'application/json' };
+  if (auth) {
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+
+  const init = { method, headers };
   if (body !== undefined) init.body = JSON.stringify(body);
 
   const response = await fetch(url.toString().replace(window.location.origin, ''), init);
@@ -32,7 +37,9 @@ async function request(path, { method = 'GET', body, query } = {}) {
     } catch (_) {
       /* ignore non-JSON error bodies */
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
 
   if (response.status === 204) return null;
@@ -44,6 +51,11 @@ export const itemsApi = {
   create: (item) => request('/items', { method: 'POST', body: item }),
   update: (id, item) => request(`/items/${id}`, { method: 'PUT', body: item }),
   remove: (id) => request(`/items/${id}`, { method: 'DELETE' }),
+};
+
+export const authApi = {
+  google: (credential) => request('/auth/google', { method: 'POST', body: { credential } }),
+  me: () => request('/auth/me', { auth: true }),
 };
 
 export const STATUSES = ['packed', 'unpacked'];

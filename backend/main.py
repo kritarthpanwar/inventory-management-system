@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import Base, engine
-from routers import items
+from routers import auth, items
 
 
 load_dotenv()
@@ -60,4 +60,5 @@ def health() -> dict[str, str]:
     return {"status": "healthy"}
 
 
+app.include_router(auth.router)
 app.include_router(items.router)

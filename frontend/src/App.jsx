@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { itemsApi, STATUSES } from './api.js';
+import { clearSession, loadSession } from './auth.js';
 import ItemForm from './components/ItemForm.jsx';
 import ItemTable from './components/ItemTable.jsx';
+import LoginPage from './components/LoginPage.jsx';
 
 export default function App() {
+  const [session, setSession] = useState(() => loadSession());
+
+  if (!session) {
+    return <LoginPage onLoggedIn={() => setSession(loadSession())} />;
+  }
+
+  return <InventoryApp session={session} onLogout={() => { clearSession(); setSession(null); }} />;
+}
+
+function InventoryApp({ session, onLogout }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -87,6 +99,8 @@ export default function App() {
     }
   };
 
+  const userLabel = session?.user?.name || session?.user?.email || 'Signed in';
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -95,10 +109,16 @@ export default function App() {
             <h1 className="text-2xl font-bold text-slate-900">Dorm Inventory Manager</h1>
             <p className="text-sm text-slate-500">Keep track of every box, book, and gadget on the way to your new dorm.</p>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             <span className="rounded-full bg-slate-100 px-3 py-1">Total: <strong>{stats.total}</strong></span>
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">Packed: <strong>{stats.packed}</strong></span>
             <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Unpacked: <strong>{stats.unpacked}</strong></span>
+            <span className="hidden sm:inline-block rounded-full bg-brand-50 px-3 py-1 text-brand-700" title={session?.user?.email}>
+              {userLabel}
+            </span>
+            <button type="button" className="btn-secondary" onClick={onLogout}>
+              Log out
+            </button>
           </div>
         </div>
       </header>

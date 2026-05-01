@@ -34,3 +34,16 @@ class Item(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class User(Base):
+    """A signed-in user (currently always created via Google Sign-In)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
