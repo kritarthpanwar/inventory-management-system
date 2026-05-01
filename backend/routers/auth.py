@@ -21,11 +21,11 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import jwt
 import requests as http_requests
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
-from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -223,7 +223,7 @@ def get_current_user(
 
     try:
         claims = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail=f"Invalid session token: {exc}") from exc
 
     sub = claims.get("sub")
