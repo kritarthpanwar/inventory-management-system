@@ -1,7 +1,7 @@
 # Dorm Move Inventory
 
 A small full-stack app for students to track personal items while moving dorms.
-Add boxes, books, and gadgets, mark them as **packed / unpacked / in-transit**,
+Add boxes, books, and gadgets, mark them as **packed / unpacked**,
 and filter by category or status as the move progresses.
 
 - **Backend:** FastAPI + SQLAlchemy + SQLite
@@ -78,7 +78,7 @@ created automatically on first run.
 | DELETE | `/items/{id}`  | Delete an item.                                                        |
 | GET    | `/health`      | Health check.                                                          |
 
-`status` must be one of: `packed`, `unpacked`, `in-transit`.
+`status` must be one of: `packed`, `unpacked`.
 
 Example:
 

@@ -1,7 +1,6 @@
 const STYLES = {
   packed: 'bg-emerald-100 text-emerald-800',
   unpacked: 'bg-amber-100 text-amber-800',
-  'in-transit': 'bg-sky-100 text-sky-800',
 };
 
 export default function StatusBadge({ status }) {

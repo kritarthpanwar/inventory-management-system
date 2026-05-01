@@ -21,7 +21,7 @@ class Item(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     # status is a free-form string validated by the Pydantic schema layer
-    # (packed / unpacked / in-transit), kept flexible at the DB level.
+    # (packed / unpacked), kept flexible at the DB level.
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="unpacked", index=True)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
 

@@ -39,7 +39,7 @@ export default function App() {
   }, [items]);
 
   const stats = useMemo(() => {
-    const totals = { total: items.length, packed: 0, unpacked: 0, 'in-transit': 0 };
+    const totals = { total: items.length, packed: 0, unpacked: 0 };
     items.forEach((item) => {
       if (totals[item.status] !== undefined) totals[item.status] += 1;
     });
@@ -99,7 +99,6 @@ export default function App() {
             <span className="rounded-full bg-slate-100 px-3 py-1">Total: <strong>{stats.total}</strong></span>
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">Packed: <strong>{stats.packed}</strong></span>
             <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Unpacked: <strong>{stats.unpacked}</strong></span>
-            <span className="rounded-full bg-sky-100 px-3 py-1 text-sky-800">In transit: <strong>{stats['in-transit']}</strong></span>
           </div>
         </div>
       </header>

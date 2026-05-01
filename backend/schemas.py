@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field
 class ItemStatus(str, Enum):
     PACKED = "packed"
     UNPACKED = "unpacked"
-    IN_TRANSIT = "in-transit"
 
 
 class ItemBase(BaseModel):

@@ -46,4 +46,4 @@ export const itemsApi = {
   remove: (id) => request(`/items/${id}`, { method: 'DELETE' }),
 };
 
-export const STATUSES = ['packed', 'unpacked', 'in-transit'];
+export const STATUSES = ['packed', 'unpacked'];
