@@ -35,8 +35,8 @@ export default function ItemForm({ initialItem, onSubmit, onCancel, submitting }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    await onSubmit({ ...form, quantity: Number.isFinite(form.quantity) ? form.quantity : 0 });
-    if (!initialItem) setForm(EMPTY);
+    const ok = await onSubmit({ ...form, quantity: Number.isFinite(form.quantity) ? form.quantity : 0 });
+    if (ok && !initialItem) setForm(EMPTY);
   };
 
   return (

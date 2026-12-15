@@ -13,8 +13,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import migrations
 from database import Base, engine
-from routers import auth, items
+from routers import auth, floors, items
 
 
 load_dotenv()
@@ -29,8 +30,8 @@ def _parse_cors_origins(raw: str | None) -> list[str]:
 
 app = FastAPI(
     title="Dorm Inventory Manager API",
-    description="Track personal items while moving dorms.",
-    version="1.0.0",
+    description="Shared dorm-floor inventory with live sync and conflict-safe writes.",
+    version="2.0.0",
 )
 
 cors_origins = _parse_cors_origins(os.getenv("CORS_ORIGINS"))
@@ -40,6 +41,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # The frontend reads ETag to poll /items cheaply (304 when nothing changed).
+    expose_headers=["ETag"],
 )
 
 
@@ -48,6 +51,9 @@ def on_startup() -> None:
     # Auto-create tables for local SQLite development. For production-style
     # deployments swap this out for a proper migration tool (e.g. Alembic).
     Base.metadata.create_all(bind=engine)
+    added = migrations.upgrade(engine)
+    if added:
+        print(f"Schema upgraded, added columns: {', '.join(added)}")
 
 
 @app.get("/", tags=["meta"])
@@ -61,4 +67,5 @@ def health() -> dict[str, str]:
 
 
 app.include_router(auth.router)
+app.include_router(floors.router)
 app.include_router(items.router)

@@ -1,53 +1,122 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { itemsApi, STATUSES } from './api.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { floorsApi, itemsApi, STATUSES } from './api.js';
 import { clearSession, loadSession } from './auth.js';
+import FloorPanel from './components/FloorPanel.jsx';
 import ItemForm from './components/ItemForm.jsx';
 import ItemTable from './components/ItemTable.jsx';
 import LoginModal from './components/LoginModal.jsx';
+
+// How often an open tab checks for changes made by other residents. Each poll
+// is a conditional GET, so it costs a tiny 304 unless something changed.
+const POLL_MS = 4000;
+const FLOOR_POLL_MS = 20000;
 
 export default function App() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [duplicate, setDuplicate] = useState(null);
+  const [lastSync, setLastSync] = useState(null);
 
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
   const [editing, setEditing] = useState(null);
+  const [formNonce, setFormNonce] = useState(0);
 
   const [session, setSession] = useState(() => loadSession());
   const [loginOpen, setLoginOpen] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const [floor, setFloor] = useState(null);
+  const [floorBusy, setFloorBusy] = useState(false);
+
+  const etagRef = useRef(null);
+  const requestRef = useRef(0);
+
+  const handleAuthError = useCallback((err) => {
+    // 401 means our cached session is stale (e.g. server restarted with a
+    // new JWT_SECRET) -- drop it so the user can sign in again.
+    if (err?.status !== 401) return false;
+    clearSession();
+    setSession(null);
+    setItems([]);
+    setFloor(null);
+    setError('Your session expired. Please sign in again.');
+    return true;
+  }, []);
+
+  const refresh = useCallback(async ({ silent = false } = {}) => {
     if (!session) {
       setItems([]);
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await itemsApi.list({ category: categoryFilter, status: statusFilter });
-      setItems(data);
-    } catch (err) {
-      // 401 means our cached session is stale (e.g. server restarted with a
-      // new JWT_SECRET) -- drop it so the user can sign in again.
-      if (err.status === 401) {
-        clearSession();
-        setSession(null);
-        setItems([]);
-        setError('Your session expired. Please sign in again.');
-      } else {
-        setError(err.message || 'Failed to load items');
-      }
-    } finally {
-      setLoading(false);
+    const requestId = ++requestRef.current;
+    if (!silent) {
+      setLoading(true);
+      setError(null);
     }
-  }, [categoryFilter, statusFilter, session]);
+    try {
+      const res = await itemsApi.list(
+        { category: categoryFilter, status: statusFilter },
+        silent ? etagRef.current : null,
+      );
+      // A newer request (e.g. a filter change) started while this one ran.
+      if (requestId !== requestRef.current) return;
+      if (!res.notModified) {
+        setItems(res.data);
+        etagRef.current = res.etag;
+      }
+      setLastSync(new Date());
+    } catch (err) {
+      if (!handleAuthError(err) && !silent) setError(err.message || 'Failed to load items');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [categoryFilter, statusFilter, session, handleAuthError]);
+
+  const loadFloor = useCallback(async () => {
+    if (!session) {
+      setFloor(null);
+      return;
+    }
+    try {
+      setFloor(await floorsApi.me());
+    } catch (err) {
+      handleAuthError(err);
+    }
+  }, [session, handleAuthError]);
 
   useEffect(() => {
+    etagRef.current = null;
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    loadFloor();
+  }, [loadFloor]);
+
+  // Live sync: poll while the tab is visible, and catch up as soon as it
+  // becomes visible or focused again.
+  useEffect(() => {
+    if (!session) return undefined;
+    const tick = () => {
+      if (document.visibilityState === 'visible') refresh({ silent: true });
+    };
+    const itemsTimer = setInterval(tick, POLL_MS);
+    const floorTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadFloor();
+    }, FLOOR_POLL_MS);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearInterval(itemsTimer);
+      clearInterval(floorTimer);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('focus', tick);
+    };
+  }, [session, refresh, loadFloor]);
 
   const categories = useMemo(() => {
     const set = new Set(items.map((i) => i.category).filter(Boolean));
@@ -62,29 +131,56 @@ export default function App() {
     return totals;
   }, [items]);
 
-  const handleCreate = async (payload) => {
+  // Someone else saved the item you're editing since you opened it.
+  const editingLatest = editing ? items.find((i) => i.id === editing.id) : null;
+  const editingStale = Boolean(editingLatest && editingLatest.version > editing.version);
+
+  const handleCreate = async (payload, { allowDuplicate = false } = {}) => {
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
-      await itemsApi.create(payload);
-      await refresh();
+      await itemsApi.create(payload, { allowDuplicate });
+      setDuplicate(null);
+      setFormNonce((n) => n + 1);
+      await refresh({ silent: true });
+      return true;
     } catch (err) {
-      setError(err.message || 'Failed to add item');
+      if (err.status === 409 && err.detail?.code === 'duplicate') {
+        setDuplicate({ payload, message: err.detail.message });
+      } else if (!handleAuthError(err)) {
+        setError(err.message || 'Failed to add item');
+      }
+      return false;
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleUpdate = async (payload) => {
-    if (!editing) return;
+    if (!editing) return false;
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
-      await itemsApi.update(editing.id, payload);
+      await itemsApi.update(editing.id, payload, editing.version);
       setEditing(null);
-      await refresh();
+      await refresh({ silent: true });
+      return true;
     } catch (err) {
-      setError(err.message || 'Failed to update item');
+      if (err.status === 409 && err.detail?.item) {
+        // Load the winning copy into the form so nothing is lost silently.
+        setEditing(err.detail.item);
+        setNotice(`${err.detail.message} Their version is loaded below. Make your change again and save.`);
+        refresh({ silent: true });
+      } else if (err.status === 404) {
+        setEditing(null);
+        setError('Someone deleted this item while you were editing it.');
+        refresh({ silent: true });
+      } else if (!handleAuthError(err)) {
+        setError(err.message || 'Failed to update item');
+      }
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -94,19 +190,50 @@ export default function App() {
     const ok = window.confirm(`Delete "${item.name}"? This can't be undone.`);
     if (!ok) return;
     setError(null);
+    setNotice(null);
     try {
-      await itemsApi.remove(item.id);
+      await itemsApi.remove(item.id, item.version);
       if (editing?.id === item.id) setEditing(null);
+    } catch (err) {
+      if (err.status === 409) setNotice(err.message);
+      else if (err.status !== 404 && !handleAuthError(err)) setError(err.message || 'Failed to delete item');
+    } finally {
+      refresh({ silent: true });
+    }
+  };
+
+  const changeFloor = async (action) => {
+    setFloorBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await action();
+      setFloor(result ?? null);
+      setEditing(null);
+      setDuplicate(null);
+      setCategoryFilter('');
+      setStatusFilter('');
+      etagRef.current = null;
       await refresh();
     } catch (err) {
-      setError(err.message || 'Failed to delete item');
+      if (!handleAuthError(err)) setError(err.message || 'Could not update your floor');
+    } finally {
+      setFloorBusy(false);
     }
+  };
+
+  const handleLeaveFloor = () => {
+    const ok = window.confirm(
+      `Leave "${floor?.name}"? Items stay with the floor for everyone else, and your personal list comes back.`,
+    );
+    if (ok) changeFloor(() => floorsApi.leave());
   };
 
   const handleLogout = () => {
     clearSession();
     setSession(null);
     setItems([]);
+    setFloor(null);
     setEditing(null);
   };
 
@@ -118,7 +245,9 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Dorm Inventory Manager</h1>
-            <p className="text-sm text-slate-500">Keep track of every box, book, and gadget on the way to your new dorm.</p>
+            <p className="text-sm text-slate-500">
+              One live list for your floor, so nothing gets lost and nobody buys it twice.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             {session && (
@@ -152,13 +281,56 @@ export default function App() {
             {error}
           </div>
         )}
+        {notice && (
+          <div className="flex items-start justify-between gap-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>{notice}</span>
+            <button type="button" className="text-amber-700 hover:underline" onClick={() => setNotice(null)}>Dismiss</button>
+          </div>
+        )}
 
         {!session ? (
           <SignInPrompt onSignIn={() => setLoginOpen(true)} />
         ) : (
           <>
+            <FloorPanel
+              floor={floor}
+              busy={floorBusy}
+              onCreate={(name) => changeFloor(() => floorsApi.create(name))}
+              onJoin={(code) => changeFloor(() => floorsApi.join(code))}
+              onLeave={handleLeaveFloor}
+            />
+
+            {duplicate && (
+              <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                <span>{duplicate.message} Add another one anyway?</span>
+                <div className="flex gap-2">
+                  <button type="button" className="btn-secondary" onClick={() => setDuplicate(null)}>Don't add</button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={submitting}
+                    onClick={() => handleCreate(duplicate.payload, { allowDuplicate: true })}
+                  >
+                    Add anyway
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {editingStale && (
+              <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  {editingLatest.updated_by || 'Someone'} just changed this item. Load their version before saving
+                  so you don't work from an old copy.
+                </span>
+                <button type="button" className="btn-secondary" onClick={() => setEditing(editingLatest)}>
+                  Load latest
+                </button>
+              </div>
+            )}
+
             <ItemForm
-              key={editing?.id ?? 'new'}
+              key={editing?.id ?? `new-${formNonce}`}
               initialItem={editing}
               submitting={submitting}
               onSubmit={editing ? handleUpdate : handleCreate}
@@ -197,7 +369,8 @@ export default function App() {
                     </select>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <SyncIndicator lastSync={lastSync} />
                   <button
                     type="button"
                     className="btn-secondary"
@@ -206,7 +379,7 @@ export default function App() {
                   >
                     Clear filters
                   </button>
-                  <button type="button" className="btn-secondary" onClick={refresh}>
+                  <button type="button" className="btn-secondary" onClick={() => refresh()}>
                     Refresh
                   </button>
                 </div>
@@ -215,8 +388,10 @@ export default function App() {
               <ItemTable
                 items={items}
                 loading={loading}
+                shared={Boolean(floor)}
                 onEdit={(item) => {
                   setEditing(item);
+                  setNotice(null);
                   if (typeof window !== 'undefined') {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }
@@ -241,13 +416,26 @@ export default function App() {
   );
 }
 
+function SyncIndicator({ lastSync }) {
+  if (!lastSync) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs text-emerald-800"
+      title={`Checks for changes every ${POLL_MS / 1000}s while this tab is open`}
+    >
+      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+      Live · synced {lastSync.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+    </span>
+  );
+}
+
 function SignInPrompt({ onSignIn }) {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-sm">
       <h2 className="text-lg font-semibold text-slate-800">Your inventory lives behind a sign-in</h2>
       <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-        Sign in with your Google account to start tracking your own boxes and items. Your list is
-        private to you and only visible to your account.
+        Sign in with your Google account to keep a personal list, or join your floor's shared list with an
+        invite code so everyone can see what's already been bought.
       </p>
       <button type="button" className="btn-primary mt-6" onClick={onSignIn}>
         Sign in with Google

@@ -1,6 +1,6 @@
 import StatusBadge from './StatusBadge.jsx';
 
-export default function ItemTable({ items, onEdit, onDelete, loading }) {
+export default function ItemTable({ items, onEdit, onDelete, loading, shared = false }) {
   if (loading) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-6 text-center text-slate-500 shadow-sm">
@@ -32,6 +32,7 @@ export default function ItemTable({ items, onEdit, onDelete, loading }) {
               <th className="px-4 py-3">Location</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Notes</th>
+              {shared && <th className="px-4 py-3">Added by</th>}
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
@@ -48,6 +49,14 @@ export default function ItemTable({ items, onEdit, onDelete, loading }) {
                     ? <span className="line-clamp-2">{item.notes}</span>
                     : <span className="text-slate-400">—</span>}
                 </td>
+                {shared && (
+                  <td className="px-4 py-3 text-slate-600">
+                    <div>{item.added_by}</div>
+                    {item.updated_by && item.updated_by !== item.added_by && (
+                      <div className="text-xs text-slate-400">edited by {item.updated_by}</div>
+                    )}
+                  </td>
+                )}
                 <td className="px-4 py-3 text-right">
                   <div className="flex justify-end gap-2">
                     <button className="btn-secondary" onClick={() => onEdit(item)}>Edit</button>
