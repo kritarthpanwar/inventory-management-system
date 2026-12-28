@@ -3,6 +3,7 @@ import { authApi, floorsApi, itemsApi, STATUSES } from './api.js';
 import { clearSession, loadSession, saveSession } from './auth.js';
 import { takeGoogleSignInResult } from './googleSignIn.js';
 import FloorPanel from './components/FloorPanel.jsx';
+import HomeMenu from './components/HomeMenu.jsx';
 import ItemForm from './components/ItemForm.jsx';
 import ItemTable from './components/ItemTable.jsx';
 import LoginModal from './components/LoginModal.jsx';
@@ -11,6 +12,10 @@ import LoginModal from './components/LoginModal.jsx';
 // is a conditional GET, so it costs a tiny 304 unless something changed.
 const POLL_MS = 4000;
 const FLOOR_POLL_MS = 20000;
+
+// Remembers that a user picked "Just me" on the home menu, so it isn't shown
+// every visit. Kept per user in case several people share a computer.
+const personalKey = (user) => `inventory.personalList.${user?.id ?? user?.email}`;
 
 export default function App() {
   const [items, setItems] = useState([]);
@@ -32,7 +37,28 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false);
 
   const [floor, setFloor] = useState(null);
+  // False until /floors/me has answered, so the home menu doesn't flash for
+  // people who are already in a group.
+  const [floorLoaded, setFloorLoaded] = useState(false);
   const [floorBusy, setFloorBusy] = useState(false);
+
+  const [personalChosen, setPersonalChosen] = useState(false);
+  const [homeStep, setHomeStep] = useState('choose');
+
+  useEffect(() => {
+    setPersonalChosen(Boolean(session && localStorage.getItem(personalKey(session.user))));
+    setHomeStep('choose');
+  }, [session]);
+
+  const choosePersonal = useCallback(
+    (chosen) => {
+      setPersonalChosen(chosen);
+      if (!session) return;
+      if (chosen) localStorage.setItem(personalKey(session.user), '1');
+      else localStorage.removeItem(personalKey(session.user));
+    },
+    [session],
+  );
 
   const etagRef = useRef(null);
   const requestRef = useRef(0);
@@ -100,10 +126,12 @@ export default function App() {
   const loadFloor = useCallback(async () => {
     if (!session) {
       setFloor(null);
+      setFloorLoaded(false);
       return;
     }
     try {
       setFloor(await floorsApi.me());
+      setFloorLoaded(true);
     } catch (err) {
       handleAuthError(err);
     }
@@ -245,9 +273,11 @@ export default function App() {
 
   const handleLeaveFloor = () => {
     const ok = window.confirm(
-      `Leave "${floor?.name}"? Items stay with the floor for everyone else, and your personal list comes back.`,
+      `Leave "${floor?.name}"? Items stay with the group for everyone else, and your personal list comes back.`,
     );
-    if (ok) changeFloor(() => floorsApi.leave());
+    if (!ok) return;
+    choosePersonal(true);
+    changeFloor(() => floorsApi.leave());
   };
 
   const handleLogout = () => {
@@ -255,6 +285,7 @@ export default function App() {
     setSession(null);
     setItems([]);
     setFloor(null);
+    setFloorLoaded(false);
     setEditing(null);
   };
 
@@ -311,6 +342,18 @@ export default function App() {
 
         {!session ? (
           <SignInPrompt signingIn={signingIn} onSignIn={() => setLoginOpen(true)} />
+        ) : !floorLoaded ? (
+          <p className="py-10 text-center text-sm text-slate-500">Loading your lists...</p>
+        ) : !floor && !personalChosen ? (
+          <HomeMenu
+            userName={session.user?.name}
+            step={homeStep}
+            onStepChange={setHomeStep}
+            busy={floorBusy}
+            onPersonal={() => choosePersonal(true)}
+            onCreate={(name) => changeFloor(() => floorsApi.create(name))}
+            onJoin={(code) => changeFloor(() => floorsApi.join(code))}
+          />
         ) : (
           <>
             {/* Everything above the table is for editing, so it stays off the printout. */}
@@ -318,9 +361,11 @@ export default function App() {
               <FloorPanel
                 floor={floor}
                 busy={floorBusy}
-                onCreate={(name) => changeFloor(() => floorsApi.create(name))}
-                onJoin={(code) => changeFloor(() => floorsApi.join(code))}
                 onLeave={handleLeaveFloor}
+                onSwitchToGroup={() => {
+                  choosePersonal(false);
+                  setHomeStep('group');
+                }}
               />
 
               {duplicate && (
