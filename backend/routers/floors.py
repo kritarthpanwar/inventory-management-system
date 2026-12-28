@@ -59,7 +59,7 @@ def create_floor(
     current_user: User = Depends(get_current_user),
 ) -> FloorRead:
     if current_user.floor_id is not None:
-        raise HTTPException(status_code=409, detail="Leave your current floor before creating a new one")
+        raise HTTPException(status_code=409, detail="Leave your current group before creating a new one")
     floor = Floor(name=payload.name.strip(), invite_code=_new_invite_code(db))
     db.add(floor)
     db.flush()
@@ -78,9 +78,9 @@ def join_floor(
     code = payload.invite_code.strip().upper()
     floor = db.scalar(select(Floor).where(Floor.invite_code == code))
     if floor is None:
-        raise HTTPException(status_code=404, detail="No floor with that invite code")
+        raise HTTPException(status_code=404, detail="No group with that invite code")
     if current_user.floor_id not in (None, floor.id):
-        raise HTTPException(status_code=409, detail="Leave your current floor before joining another")
+        raise HTTPException(status_code=409, detail="Leave your current group before joining another")
     current_user.floor_id = floor.id
     db.commit()
     db.refresh(floor)
