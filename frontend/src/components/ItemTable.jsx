@@ -21,8 +21,8 @@ export default function ItemTable({ items, onEdit, onDelete, loading, shared = f
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="overflow-x-auto">
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
+      <div className="overflow-x-auto print:overflow-visible">
         <table className="min-w-full divide-y divide-slate-200 text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
@@ -33,7 +33,7 @@ export default function ItemTable({ items, onEdit, onDelete, loading, shared = f
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Notes</th>
               {shared && <th className="px-4 py-3">Added by</th>}
-              <th className="px-4 py-3 text-right">Actions</th>
+              <th className="px-4 py-3 text-right print:hidden">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -46,7 +46,7 @@ export default function ItemTable({ items, onEdit, onDelete, loading, shared = f
                 <td className="px-4 py-3"><StatusBadge status={item.status} /></td>
                 <td className="px-4 py-3 max-w-xs text-slate-600">
                   {item.notes
-                    ? <span className="line-clamp-2">{item.notes}</span>
+                    ? <span className="line-clamp-2 print:line-clamp-none">{item.notes}</span>
                     : <span className="text-slate-400">—</span>}
                 </td>
                 {shared && (
@@ -57,7 +57,7 @@ export default function ItemTable({ items, onEdit, onDelete, loading, shared = f
                     )}
                   </td>
                 )}
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right print:hidden">
                   <div className="flex justify-end gap-2">
                     <button className="btn-secondary" onClick={() => onEdit(item)}>Edit</button>
                     <button className="btn-danger" onClick={() => onDelete(item)}>Delete</button>

@@ -241,7 +241,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="print:hidden border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Dorm Inventory Manager</h1>
@@ -275,14 +275,14 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 print:max-w-none print:p-0">
         {error && (
-          <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <div className="print:hidden rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {error}
           </div>
         )}
         {notice && (
-          <div className="flex items-start justify-between gap-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="print:hidden flex items-start justify-between gap-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span>{notice}</span>
             <button type="button" className="text-amber-700 hover:underline" onClick={() => setNotice(null)}>Dismiss</button>
           </div>
@@ -292,53 +292,63 @@ export default function App() {
           <SignInPrompt onSignIn={() => setLoginOpen(true)} />
         ) : (
           <>
-            <FloorPanel
-              floor={floor}
-              busy={floorBusy}
-              onCreate={(name) => changeFloor(() => floorsApi.create(name))}
-              onJoin={(code) => changeFloor(() => floorsApi.join(code))}
-              onLeave={handleLeaveFloor}
-            />
+            {/* Everything above the table is for editing, so it stays off the printout. */}
+            <div className="flex flex-col gap-6 print:hidden">
+              <FloorPanel
+                floor={floor}
+                busy={floorBusy}
+                onCreate={(name) => changeFloor(() => floorsApi.create(name))}
+                onJoin={(code) => changeFloor(() => floorsApi.join(code))}
+                onLeave={handleLeaveFloor}
+              />
 
-            {duplicate && (
-              <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-                <span>{duplicate.message} Add another one anyway?</span>
-                <div className="flex gap-2">
-                  <button type="button" className="btn-secondary" onClick={() => setDuplicate(null)}>Don't add</button>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={submitting}
-                    onClick={() => handleCreate(duplicate.payload, { allowDuplicate: true })}
-                  >
-                    Add anyway
+              {duplicate && (
+                <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                  <span>{duplicate.message} Add another one anyway?</span>
+                  <div className="flex gap-2">
+                    <button type="button" className="btn-secondary" onClick={() => setDuplicate(null)}>Don't add</button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={submitting}
+                      onClick={() => handleCreate(duplicate.payload, { allowDuplicate: true })}
+                    >
+                      Add anyway
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editingStale && (
+                <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                  <span>
+                    {editingLatest.updated_by || 'Someone'} just changed this item. Load their version before saving
+                    so you don't work from an old copy.
+                  </span>
+                  <button type="button" className="btn-secondary" onClick={() => setEditing(editingLatest)}>
+                    Load latest
                   </button>
                 </div>
-              </div>
-            )}
+              )}
 
-            {editingStale && (
-              <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-                <span>
-                  {editingLatest.updated_by || 'Someone'} just changed this item. Load their version before saving
-                  so you don't work from an old copy.
-                </span>
-                <button type="button" className="btn-secondary" onClick={() => setEditing(editingLatest)}>
-                  Load latest
-                </button>
-              </div>
-            )}
-
-            <ItemForm
-              key={editing?.id ?? `new-${formNonce}`}
-              initialItem={editing}
-              submitting={submitting}
-              onSubmit={editing ? handleUpdate : handleCreate}
-              onCancel={editing ? () => setEditing(null) : undefined}
-            />
+              <ItemForm
+                key={editing?.id ?? `new-${formNonce}`}
+                initialItem={editing}
+                submitting={submitting}
+                onSubmit={editing ? handleUpdate : handleCreate}
+                onCancel={editing ? () => setEditing(null) : undefined}
+              />
+            </div>
 
             <section className="flex flex-col gap-4">
-              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
+              <PrintHeading
+                title={floor ? floor.name : 'Personal inventory'}
+                count={items.length}
+                category={categoryFilter}
+                status={statusFilter}
+                lastSync={lastSync}
+              />
+              <div className="print:hidden flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
                 <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-md">
                   <div>
                     <label className="label" htmlFor="category-filter">Filter by category</label>
@@ -382,6 +392,15 @@ export default function App() {
                   <button type="button" className="btn-secondary" onClick={() => refresh()}>
                     Refresh
                   </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => window.print()}
+                    disabled={loading || !items.length}
+                    title="Print the items shown below, with the current filters"
+                  >
+                    Print
+                  </button>
                 </div>
               </div>
 
@@ -403,7 +422,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-6xl px-4 py-6 text-center text-xs text-slate-400">
+      <footer className="print:hidden mx-auto max-w-6xl px-4 py-6 text-center text-xs text-slate-400">
         Built with FastAPI and React. Happy moving!
       </footer>
 
@@ -412,6 +431,22 @@ export default function App() {
         onClose={() => setLoginOpen(false)}
         onLoggedIn={() => setSession(loadSession())}
       />
+    </div>
+  );
+}
+
+// Title block that only appears on paper (or in "Save as PDF").
+function PrintHeading({ title, count, category, status, lastSync }) {
+  const details = [
+    `${count} ${count === 1 ? 'item' : 'items'}`,
+    category && `Category: ${category}`,
+    status && `Status: ${status}`,
+    lastSync && `As of ${lastSync.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`,
+  ].filter(Boolean);
+  return (
+    <div className="hidden print:block">
+      <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+      <p className="text-sm text-slate-600">{details.join(' · ')}</p>
     </div>
   );
 }

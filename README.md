@@ -22,6 +22,8 @@ Live app: <https://inventory-management-system-eta-three.vercel.app>
   into their form. The UI also warns you if someone changes an item while you have it open.
 - **Duplicate-purchase check.** Adding an item whose name is already on the list
   (case-insensitive) is flagged with who added it. You can still add it on purpose.
+- **Printing.** The Print button prints just the table (or saves it as a PDF), using
+  whatever filters are active, with the list name, item count and time on top.
 - **Personal lists.** Not on a floor? You get a private list. Leaving a floor never
   deletes anything: floor items stay with the floor and your personal list comes back.
 - **Indexed schema.** Indexes on name, category, status, and `(floor_id, category)` keep

@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+@media print {
+  @page {
+    margin: 1.5cm;
+  }
+  body {
+    background: #fff;
+  }
+  /* Repeat the column titles on every page and never split an item across two. */
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  th,
+  td {
+    padding: 0.4rem 0.5rem !important;
+    overflow-wrap: break-word;
+  }
+}
+
 @layer components {
   .btn {
     @apply inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium
