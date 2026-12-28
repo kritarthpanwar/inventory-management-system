@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { floorsApi, itemsApi, STATUSES } from './api.js';
-import { clearSession, loadSession } from './auth.js';
+import { authApi, floorsApi, itemsApi, STATUSES } from './api.js';
+import { clearSession, loadSession, saveSession } from './auth.js';
+import { takeGoogleSignInResult } from './googleSignIn.js';
 import FloorPanel from './components/FloorPanel.jsx';
 import ItemForm from './components/ItemForm.jsx';
 import ItemTable from './components/ItemTable.jsx';
@@ -28,12 +29,32 @@ export default function App() {
 
   const [session, setSession] = useState(() => loadSession());
   const [loginOpen, setLoginOpen] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
 
   const [floor, setFloor] = useState(null);
   const [floorBusy, setFloorBusy] = useState(false);
 
   const etagRef = useRef(null);
   const requestRef = useRef(0);
+
+  // Finish a Google sign-in when Google sends this tab back with a token.
+  useEffect(() => {
+    const result = takeGoogleSignInResult();
+    if (!result) return;
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setSigningIn(true);
+    authApi
+      .google({ credential: result.credential })
+      .then((data) => {
+        saveSession({ token: data.access_token, user: data.user });
+        setSession(loadSession());
+      })
+      .catch((err) => setError(`Sign-in failed: ${err.message}`))
+      .finally(() => setSigningIn(false));
+  }, []);
 
   const handleAuthError = useCallback((err) => {
     // 401 means our cached session is stale (e.g. server restarted with a
@@ -267,7 +288,7 @@ export default function App() {
               </>
             )}
             {!session && (
-              <button type="button" className="btn-primary" onClick={() => setLoginOpen(true)}>
+              <button type="button" className="btn-primary" onClick={() => setLoginOpen(true)} disabled={signingIn}>
                 Sign in
               </button>
             )}
@@ -289,7 +310,7 @@ export default function App() {
         )}
 
         {!session ? (
-          <SignInPrompt onSignIn={() => setLoginOpen(true)} />
+          <SignInPrompt signingIn={signingIn} onSignIn={() => setLoginOpen(true)} />
         ) : (
           <>
             {/* Everything above the table is for editing, so it stays off the printout. */}
@@ -426,11 +447,7 @@ export default function App() {
         Built with FastAPI and React. Happy moving!
       </footer>
 
-      <LoginModal
-        open={loginOpen}
-        onClose={() => setLoginOpen(false)}
-        onLoggedIn={() => setSession(loadSession())}
-      />
+      <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
     </div>
   );
 }
@@ -464,7 +481,17 @@ function SyncIndicator({ lastSync }) {
   );
 }
 
-function SignInPrompt({ onSignIn }) {
+function SignInPrompt({ signingIn, onSignIn }) {
+  if (signingIn) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+        <h2 className="text-lg font-semibold text-slate-800">Signing you in...</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
+          This can take up to a minute if the server has been asleep.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-sm">
       <h2 className="text-lg font-semibold text-slate-800">Your inventory lives behind a sign-in</h2>

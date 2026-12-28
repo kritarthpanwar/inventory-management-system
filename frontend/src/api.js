@@ -81,8 +81,8 @@ export const floorsApi = {
 };
 
 export const authApi = {
-  // Either { credential } (ID token from <GoogleLogin />) or { accessToken }
-  // (from useGoogleLogin) is accepted -- we send only the one provided.
+  // { credential } is the Google ID token from the same-tab sign-in in
+  // googleSignIn.js. The backend still accepts { accessToken } as well.
   google: ({ credential, accessToken }) => {
     const body = credential ? { credential } : { access_token: accessToken };
     return request('/auth/google', { method: 'POST', body });

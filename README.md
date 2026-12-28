@@ -149,6 +149,13 @@ proxies `/api/*` to the FastAPI server, so the React code only uses **relative U
 | `VITE_API_PROXY_TARGET` | `http://localhost:8000` | Where the Vite dev proxy forwards `/api/*` during local development. |
 | `VITE_GOOGLE_CLIENT_ID` |                         | Google Sign-In web client ID.                                         |
 
+### Google sign-in setup
+
+Sign-in sends the tab to Google and back (no pop-up), so Google has to know where to
+send it back to. On your OAuth client in Google Cloud Console, add each address the
+app runs at under **Authorized redirect URIs**, exactly as written with the trailing
+slash. For example, `http://localhost:5173/` and `https://your-app.vercel.app/`.
+
 ### Pointing at a deployed backend
 
 Set the frontend env var before building so requests go straight to the deployed API:
